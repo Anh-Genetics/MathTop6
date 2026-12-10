@@ -1598,8 +1598,8 @@
               <div id="shortWorkspace" class="hidden space-y-3">
                 <label for="shortAnswerInput" class="block text-xs font-bold text-slate-500 uppercase tracking-wider">Nhập đáp số của con:</label>
                 <div class="flex items-center gap-2">
-                  <input id="shortAnswerInput" type="text" placeholder="Ví dụ: 20 hoặc 20,0" class="flex-1 px-4 py-3 rounded-xl border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none text-base font-bold text-slate-900" />
-                  <span class="px-3.5 py-3 rounded-xl bg-slate-100 border border-slate-200 text-sm font-bold text-slate-700">m²</span>
+                  <input id="shortAnswerInput" type="text" placeholder="Nhập đáp số (VD: 14, 3/4 hoặc 20,5)..." class="flex-1 px-4 py-3 rounded-xl border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none text-base font-bold text-slate-900" />
+                  <span id="shortAnswerUnit" class="hidden px-3.5 py-3 rounded-xl bg-slate-100 border border-slate-200 text-sm font-bold text-slate-700"></span>
                 </div>
                 <p class="text-xs text-slate-500 flex items-center gap-1.5">
                   <i data-lucide="cpu" class="w-3.5 h-3.5 text-blue-600"></i>
@@ -1890,6 +1890,10 @@
       </div>
 
       <div class="p-5 overflow-y-auto space-y-4">
+        <div id="accCloudStatusBar" class="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+          <span id="accCloudStatusText">🟠 Đang lưu cục bộ trên trình duyệt — Kết nối Cloud Sync để lưu vĩnh viễn vào Google Sheets.</span>
+          <button id="btnAccOpenGas" type="button" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shrink-0">Cài đặt Cloud Sync</button>
+        </div>
         <!-- TAB 1: STUDENTS LIST & ADD FORM -->
         <div id="accPaneStudents" class="space-y-4">
           <div id="accStudentList" class="space-y-2.5"></div>
@@ -2154,14 +2158,18 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button id="btnPushMasterBank" type="button" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm transition-colors">
-              <i data-lucide="database" class="w-4 h-4"></i>
-              <span>Đẩy 25 Sổ tay &amp; 1.500 Câu hỏi</span>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <button id="btnPushMasterBank" type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm transition-colors">
+              <i data-lucide="database" class="w-4 h-4 shrink-0"></i>
+              <span>Đẩy 1.500 Câu &amp; Sổ tay</span>
             </button>
-            <button id="btnPushStudentProgress" type="button" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm transition-colors">
-              <i data-lucide="upload-cloud" class="w-4 h-4"></i>
-              <span>Đồng bộ Hồ sơ &amp; Tiến độ ngay</span>
+            <button id="btnPushStudentProgress" type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm transition-colors">
+              <i data-lucide="upload-cloud" class="w-4 h-4 shrink-0"></i>
+              <span>Đẩy Hồ sơ lên Sheets</span>
+            </button>
+            <button id="btnPullFromCloud" type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold shadow-sm transition-colors">
+              <i data-lucide="download-cloud" class="w-4 h-4 shrink-0"></i>
+              <span>Tải dữ liệu từ Sheets</span>
             </button>
           </div>
         </div>
@@ -2487,10 +2495,54 @@ const TOPIC_BANKS_RAW = {"SO_01": [{"id": "SO_01_Q01", "topic_id": "SO_01", "sub
     }
 
     function adaptBankQuestion(raw, idx) {
-      const schoolStr = (raw.school_tags || []).map((s) => SCHOOL_LABELS[s] || s).join(' · ') || 'Chuẩn CLC Hà Nội';
-      const typeLabel = raw.question_type === 'MCQ' ? 'Trắc nghiệm · 1,0đ' : raw.question_type === 'SHORT_ANSWER' ? 'Điền đáp số · 1,0đ' : 'Tự luận · 3,0đ';
-      const diffBadge = `Lớp ${raw.grade_level} · Mức ${raw.difficulty}`;
-      const steps = Array.isArray(raw.solution_steps) ? raw.solution_steps : [String(raw.solution_steps || '')];
+      // Normalize question type across both schemas (SO_01..TS_01 & TS_02..TT_04)
+      const rawTypeStr = String(raw.question_type || raw.type || '').trim();
+      let normType = 'SHORT_ANSWER';
+      if (rawTypeStr === 'MCQ' || /trắc nghiệm/i.test(rawTypeStr) || (Array.isArray(raw.options) && raw.options.length === 4)) {
+        normType = 'MCQ';
+      } else if (rawTypeStr === 'ESSAY' || /tự luận/i.test(rawTypeStr)) {
+        normType = 'ESSAY';
+      } else {
+        normType = 'SHORT_ANSWER';
+      }
+
+      // Normalize difficulty (1..4) and gradeLevel (4 or 5)
+      let normDiff = Number(raw.difficulty);
+      if (!normDiff || isNaN(normDiff)) {
+        const lvlMatch = String(raw.level || '').match(/(\d+)/);
+        normDiff = lvlMatch ? Math.min(4, Math.max(1, Number(lvlMatch[1]))) : 2;
+      }
+      const normGrade = Number(raw.grade_level) || (normDiff <= 1 ? 4 : 5);
+
+      // Normalize school tags / school style
+      const tagsArr = Array.isArray(raw.school_tags) && raw.school_tags.length
+        ? raw.school_tags
+        : (raw.school_style ? String(raw.school_style).split(/[,\/·]+/).map((s) => s.trim()).filter(Boolean) : []);
+      const schoolStr = tagsArr.map((s) => SCHOOL_LABELS[s] || s).join(' · ') || 'Chuẩn CLC Hà Nội';
+
+      const typeLabel = normType === 'MCQ' ? 'Trắc nghiệm · 1,0đ' : normType === 'SHORT_ANSWER' ? 'Điền đáp số · 1,0đ' : 'Tự luận · 3,0đ';
+      const diffBadge = `Lớp ${normGrade} · Mức ${normDiff}`;
+
+      // Normalize question body text
+      const qStem = String(raw.question || raw.stem || '').trim();
+
+      // Normalize solution steps
+      let steps = [];
+      if (Array.isArray(raw.solution_steps) && raw.solution_steps.length) {
+        steps = raw.solution_steps.map((s) => String(s).trim()).filter(Boolean);
+      } else if (raw.solution) {
+        steps = String(raw.solution)
+          .split(/\n+|(?<=[\.\!\?])\s+(?=(?:Bước\s*\d|Ta có|Vậy|Suy ra|Đáp số|Cách))/i)
+          .map((s) => s.trim())
+          .filter(Boolean);
+      }
+      if (!steps.length) steps = ['Áp dụng phương pháp Toán Tiểu học chuẩn CLC để giải bài toán.'];
+
+      // Normalize hints
+      const normHints = Array.isArray(raw.scaffolding_hints) && raw.scaffolding_hints.length
+        ? raw.scaffolding_hints
+        : (Array.isArray(raw.hints) && raw.hints.length ? raw.hints : []);
+
       const diagramHtml = `<div class="space-y-2">` + steps.map((st, i) =>
         `<div class="flex items-start gap-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200/80">` +
         `<span class="w-5 h-5 rounded-md bg-blue-800 text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">${i + 1}</span>` +
@@ -2499,9 +2551,9 @@ const TOPIC_BANKS_RAW = {"SO_01": [{"id": "SO_01_Q01", "topic_id": "SO_01", "sub
 
       let options = [];
       let correctKey = null;
-      if (raw.question_type === 'MCQ' && Array.isArray(raw.options)) {
+      if (normType === 'MCQ' && Array.isArray(raw.options)) {
         const keys = ['A', 'B', 'C', 'D'];
-        const ansNorm = normalizeMathAnswer(raw.answer);
+        const ansNorm = normalizeMathAnswer(String(raw.answer ?? '').replace(/^[A-D][\.)]\s*/i, ''));
         options = raw.options.map((optStr, i) => {
           const str = String(optStr).trim();
           const m = str.match(/^([A-D])[\.)]\s*(.*)$/);
@@ -2520,7 +2572,7 @@ const TOPIC_BANKS_RAW = {"SO_01": [{"id": "SO_01_Q01", "topic_id": "SO_01", "sub
       const ansNoUnit = stripTrailingUnits(canonicalAnswer);
       const validAnswers = Array.from(new Set([ansNorm, ansNoUnit, ansNorm.replace(/\s+/g, ''), ansNoUnit.replace(/\s+/g, '')].filter(Boolean)));
 
-      const samples = raw.question_type === 'ESSAY' ? {
+      const samples = normType === 'ESSAY' ? {
         good: {
           file: `bai_lam_${raw.id}_chuan.jpg`,
           score: '3,0 / 3,0 điểm',
@@ -2532,18 +2584,7 @@ const TOPIC_BANKS_RAW = {"SO_01": [{"id": "SO_01_Q01", "topic_id": "SO_01", "sub
           lines: steps.map((s) => ({ text: s, status: 'ok' })).concat([{ text: `Đáp số: ${canonicalAnswer}`, status: 'ok' }]),
           rubric: steps.map((s, i) => ({ step: `Bước ${i + 1}: ${s}`, pts: '1,0 / 1,0đ', status: 'pass' }))
         },
-        minor: {
-          file: `bai_lam_${raw.id}_thieu_loi_giai.jpg`,
-          score: '2,25 / 3,0 điểm',
-          rawScore: 2.25,
-          maxScore: 3,
-          tone: 'warn',
-          errorCategory: 'Thiếu lập luận / Đơn vị',
-          encouragement: `Con tìm đúng đáp số ${canonicalAnswer} nhưng trình bày hơi tắt, cần viết rõ câu lời giải và kết luận để không bị trừ điểm trình bày.`,
-          lines: steps.map((s, i) => ({ text: s, status: i === steps.length - 1 ? 'warn' : 'ok' })),
-          rubric: steps.map((s, i) => ({ step: `Bước ${i + 1}: ${s}`, pts: i === steps.length - 1 ? '0,25 / 1,0đ' : '1,0 / 1,0đ', status: i === steps.length - 1 ? 'warn' : 'pass' }))
-        },
-        error: {
+        logic_err: {
           file: `bai_lam_${raw.id}_nham_buoc.jpg`,
           score: '1,0 / 3,0 điểm',
           rawScore: 1,
@@ -2556,29 +2597,42 @@ const TOPIC_BANKS_RAW = {"SO_01": [{"id": "SO_01_Q01", "topic_id": "SO_01", "sub
             { step: `Bước 1: ${steps[0] || 'Xác định đúng hướng giải'}`, pts: '1,0 / 1,0đ', status: 'pass' },
             { step: `Bước cuối: Tính ra đáp số chuẩn (${canonicalAnswer})`, pts: '0,0 / 2,0đ', status: 'fail' }
           ]
+        },
+        missing_unit: {
+          file: `bai_lam_${raw.id}_thieu_loi_giai.jpg`,
+          score: '2,25 / 3,0 điểm',
+          rawScore: 2.25,
+          maxScore: 3,
+          tone: 'warn',
+          errorCategory: 'Thiếu lập luận / Đơn vị',
+          encouragement: `Con tìm đúng đáp số ${canonicalAnswer} nhưng trình bày hơi tắt, cần viết rõ câu lời giải và kết luận để không bị trừ điểm trình bày.`,
+          lines: steps.map((s, i) => ({ text: s, status: i === steps.length - 1 ? 'warn' : 'ok' })),
+          rubric: steps.map((s, i) => ({ step: `Bước ${i + 1}: ${s}`, pts: i === steps.length - 1 ? '0,25 / 1,0đ' : '1,0 / 1,0đ', status: i === steps.length - 1 ? 'warn' : 'pass' }))
         }
       } : null;
+
+      const trapHtml = raw.trap ? `<span class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/70">Lưu ý bẫy CLC</span>` : '';
 
       return {
         id: raw.id,
         bankId: raw.topic_id,
-        gradeLevel: raw.grade_level,
-        difficulty: raw.difficulty,
+        gradeLevel: normGrade,
+        difficulty: normDiff,
         shortLabel: `Câu ${idx + 1}`,
         school: schoolStr,
-        topic: `${raw.topic_id} · ${raw.subtopic} (${diffBadge})`,
+        topic: `${raw.topic_id} · ${raw.subtopic || 'Chuyên đề CLC'} (${diffBadge})`,
         format: typeLabel,
-        type: raw.question_type,
-        title: `${raw.id} · ${raw.subtopic}`,
-        body: [raw.question],
-        visualHtml: `<div class="inline-flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-slate-500"><span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">Lớp ${raw.grade_level}</span><span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-800">Mức độ ${raw.difficulty}/4</span><span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800">Đã kiểm chứng SymPy/Python</span></div>`,
+        type: normType,
+        title: `${raw.id} · ${raw.subtopic || raw.topic_id}`,
+        body: [qStem],
+        visualHtml: `<div class="inline-flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-slate-500"><span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">Lớp ${normGrade}</span><span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-800">Mức độ ${normDiff}/4</span><span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800">Đã kiểm chứng SymPy/Python</span>${trapHtml}</div>`,
         diagramHtml,
-        hints: raw.scaffolding_hints || [],
+        hints: normHints,
         options,
         correctKey,
         canonicalAnswer,
         validAnswers,
-        explanation: steps.join(' → '),
+        explanation: steps.join(' → ') + (raw.trap ? ` | Lưu ý tránh bẫy: ${raw.trap}` : ''),
         samples
       };
     }
@@ -2802,6 +2856,16 @@ const TOPIC_BANKS_RAW = {"SO_01": [{"id": "SO_01_Q01", "topic_id": "SO_01", "sub
       } else {
         submitLabel.textContent = 'Kiểm tra đáp số (SymPy)';
         document.getElementById('shortAnswerInput').value = '';
+        const unitEl = document.getElementById('shortAnswerUnit');
+        if (unitEl) {
+          const mUnit = String(q.canonicalAnswer || '').match(/[\d,\.]\s+([^\d\s].*)$/);
+          if (mUnit && mUnit[1]) {
+            unitEl.textContent = mUnit[1].trim();
+            unitEl.classList.remove('hidden');
+          } else {
+            unitEl.classList.add('hidden');
+          }
+        }
       }
       if (window.lucide) window.lucide.createIcons();
     }
@@ -4481,7 +4545,18 @@ const TOPIC_BANKS_RAW = {"SO_01": [{"id": "SO_01_Q01", "topic_id": "SO_01", "sub
               if (resp && resp.ok) {
                 updateStatusUI(true, 'Phiên bản máy chủ: ' + (resp.version || 'MathTop6') + ' (' + (resp.total_questions || 1500) + ' câu).');
                 if (resp.counts) updateCountsUI(resp.counts);
-                showFeedback(true, 'Kết nối thành công! MasterDB sẵn sàng đồng bộ (' + (resp.topics || 25) + ' chuyên đề).');
+                let extraMsg = '';
+                if (window.MathTop6Accounts && window.MathTop6Accounts.hydrateFromCloud) {
+                  const hy = await window.MathTop6Accounts.hydrateFromCloud(cfg.url, false);
+                  if (hy && hy.ok && hy.studentCount > 0) {
+                    extraMsg = ' Đã tự động nạp ' + hy.studentCount + ' hồ sơ học sinh từ Sheets!';
+                  } else if (window.MathTop6Accounts.pushAllToCloud) {
+                    const pu = await window.MathTop6Accounts.pushAllToCloud(cfg.url);
+                    if (pu && pu.ok && pu.counts) updateCountsUI(pu.counts);
+                    extraMsg = ' Đã đẩy hồ sơ hiện tại lên Google Sheets!';
+                  }
+                }
+                showFeedback(true, 'Kết nối thành công! MasterDB sẵn sàng đồng bộ.' + extraMsg);
               } else {
                 updateStatusUI(false);
                 showFeedback(false, 'Máy chủ phản hồi lỗi: ' + (resp && resp.error ? resp.error : 'Không rõ nguyên nhân'));
@@ -4587,39 +4662,47 @@ const TOPIC_BANKS_RAW = {"SO_01": [{"id": "SO_01_Q01", "topic_id": "SO_01", "sub
             const cfg = ensureSavedUrl();
             if (!cfg) return;
             btnPushProgress.disabled = true;
-            showFeedback(true, 'Đang đồng bộ Hồ sơ học sinh & tiến độ luyện tập lên Google Sheets...');
+            showFeedback(true, 'Đang đẩy toàn bộ Hồ sơ Học sinh & Tài khoản Phụ huynh lên Google Sheets...');
             try {
-              const xpEl = document.getElementById('headerXpBadge');
-              const xpVal = xpEl ? (parseInt(String(xpEl.textContent).replace(/\D/g, ''), 10) || 120) : 120;
-              const resp = await postGas('SYNC_PROGRESS', {
-                topic_id: 'SO_01',
-                question_id: 'SO_01_Q01',
-                is_correct: true,
-                hint_level_used: 0,
-                time_spent_sec: 45,
-                selected_answer: 'SYNC_CHECKPOINT',
-                student_summary: {
-                  full_name: 'Học sinh ' + cfg.sid,
-                  grade: 5,
-                  target_schools: 'HEMS, NTT, Cầu Giấy',
-                  xp_total: xpVal,
-                  streak_days: 5,
-                  solved_count: 1,
-                  accuracy_pct: 100
+              if (window.MathTop6Accounts && window.MathTop6Accounts.pushAllToCloud) {
+                const r = await window.MathTop6Accounts.pushAllToCloud(cfg.url);
+                if (r && r.ok) {
+                  if (r.counts) updateCountsUI(r.counts);
+                  updateStatusUI(true, 'Đã lưu ' + (r.synced_students || 1) + ' hồ sơ học sinh & cài đặt Phụ huynh vào Google Sheets.');
+                  showFeedback(true, 'Thành công! Đã lưu toàn bộ hồ sơ học sinh & cài đặt Phụ huynh lên Google Sheets MasterDB.');
+                } else {
+                  showFeedback(false, 'Lỗi đồng bộ: ' + ((r && r.error) || 'Hãy cập nhật gas/Code.gs v1.3 và Deploy phiên bản mới.'));
                 }
-              }, cfg.url);
-              if (resp && resp.ok) {
-                const pingResp = await postGas('PING', {}, cfg.url);
-                if (pingResp && pingResp.ok && pingResp.counts) updateCountsUI(pingResp.counts);
-                updateStatusUI(true, 'Hồ sơ ' + cfg.sid + ' đã được ghi vào bảng Users_Students & Practice_Attempts.');
-                showFeedback(true, 'Đã đồng bộ hồ sơ ' + cfg.sid + ' lên bảng Users_Students và Practice_Attempts!');
-              } else {
-                showFeedback(false, 'Lỗi đồng bộ tiến độ: ' + (resp && resp.error ? resp.error : 'Không rõ'));
               }
             } catch (err) {
               showFeedback(false, 'Không kết nối được tới URL GAS: ' + (err && err.message ? err.message : String(err)));
             } finally {
               btnPushProgress.disabled = false;
+            }
+          });
+        }
+
+        const btnPullCloud = document.getElementById('btnPullFromCloud');
+        if (btnPullCloud) {
+          btnPullCloud.addEventListener('click', async function () {
+            const cfg = ensureSavedUrl();
+            if (!cfg) return;
+            btnPullCloud.disabled = true;
+            showFeedback(true, 'Đang tải toàn bộ Hồ sơ Học sinh, Phụ huynh & Nhật ký từ Google Sheets...');
+            try {
+              if (window.MathTop6Accounts && window.MathTop6Accounts.hydrateFromCloud) {
+                const r = await window.MathTop6Accounts.hydrateFromCloud(cfg.url, true);
+                if (r && r.ok) {
+                  if (r.counts) updateCountsUI(r.counts);
+                  showFeedback(true, 'Đã tải thành công ' + (r.studentCount || 0) + ' hồ sơ học sinh & cài đặt Phụ huynh từ Google Sheets!');
+                } else {
+                  showFeedback(false, 'Không tải được dữ liệu: ' + ((r && r.error) || 'Hãy cập nhật gas/Code.gs v1.3 và Deploy phiên bản mới.'));
+                }
+              }
+            } catch (err) {
+              showFeedback(false, 'Lỗi kết nối GAS: ' + (err && err.message ? err.message : String(err)));
+            } finally {
+              btnPullCloud.disabled = false;
             }
           });
         }
@@ -5236,7 +5319,7 @@ const TOPIC_BANKS_RAW = {"SO_01": [{"id": "SO_01_Q01", "topic_id": "SO_01", "sub
         });
 
         listEl.querySelectorAll('[data-acc-del]').forEach((b) => {
-          b.addEventListener('click', () => {
+          b.addEventListener('click', async () => {
             if (store.students.length <= 1) return;
             const targetId = b.dataset.accDel;
             const target = store.students.find((x) => x.id === targetId);
@@ -5246,6 +5329,12 @@ const TOPIC_BANKS_RAW = {"SO_01": [{"id": "SO_01_Q01", "topic_id": "SO_01", "sub
             logAudit('DELETE_STUDENT', 'PARENT', `Xóa hồ sơ học sinh ${target ? target.name : targetId}`);
             syncStudentIntoRuntime();
             renderStudentCardsInModal();
+            if (window.MathTop6Cloud && window.MathTop6Cloud.getGasUrl && window.MathTop6Cloud.getGasUrl()) {
+              try {
+                await window.MathTop6Cloud.postGas('DELETE_STUDENT', { student_id: targetId });
+                if (typeof showToast === 'function') showToast(`Đã xóa ${target ? target.name : targetId} khỏi Google Sheets`);
+              } catch (e) {}
+            }
           });
         });
       }
@@ -5272,6 +5361,7 @@ const TOPIC_BANKS_RAW = {"SO_01": [{"id": "SO_01_Q01", "topic_id": "SO_01", "sub
         const pPinInp = document.getElementById('parentNewPinInput');
         if (pNameInp) pNameInp.value = store.parent.name || 'Phụ huynh MathTop6';
         if (pPinInp) pPinInp.value = store.parent.pin || '2026';
+        updateAccCloudBanner();
         switchAccTab(defaultTab || 'students');
         modal.classList.remove('hidden');
         if (window.lucide) lucide.createIcons();
@@ -5284,7 +5374,31 @@ const TOPIC_BANKS_RAW = {"SO_01": [{"id": "SO_01_Q01", "topic_id": "SO_01", "sub
       tabStu?.addEventListener('click', () => switchAccTab('students'));
       tabPar?.addEventListener('click', () => switchAccTab('parent'));
 
-      document.getElementById('btnAddStudentProfile')?.addEventListener('click', () => {
+      function updateAccCloudBanner(customMsg, okState) {
+        const bar = document.getElementById('accCloudStatusBar');
+        const txt = document.getElementById('accCloudStatusText');
+        const btn = document.getElementById('btnAccOpenGas');
+        const hasUrl = Boolean(window.MathTop6Cloud && window.MathTop6Cloud.getGasUrl && window.MathTop6Cloud.getGasUrl());
+        if (!bar || !txt) return;
+        if (hasUrl) {
+          bar.className = okState === false
+            ? 'px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-2'
+            : 'px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2';
+          txt.textContent = customMsg || '🟢 Đã kết nối Google Sheets MasterDB — Mọi hồ sơ, cài đặt & tiến độ tự động lưu lên Database.';
+          if (btn) btn.textContent = 'Mở Cloud Sync';
+        } else {
+          bar.className = 'px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2';
+          txt.textContent = customMsg || '🟠 Chưa kết nối Cloud Sync — Dữ liệu đang lưu tạm trên trình duyệt này. Kết nối GAS để lưu vĩnh viễn vào Google Sheets.';
+          if (btn) btn.textContent = 'Kết nối Google Sheets';
+        }
+      }
+
+      document.getElementById('btnAccOpenGas')?.addEventListener('click', () => {
+        modal?.classList.add('hidden');
+        if (window.openGasSyncModal) window.openGasSyncModal();
+      });
+
+      document.getElementById('btnAddStudentProfile')?.addEventListener('click', async () => {
         const nameEl = document.getElementById('newStudentName');
         const gradeEl = document.getElementById('newStudentGrade');
         const idEl = document.getElementById('newStudentId');
@@ -5317,16 +5431,30 @@ const TOPIC_BANKS_RAW = {"SO_01": [{"id": "SO_01_Q01", "topic_id": "SO_01", "sub
         logAudit('CREATE_STUDENT', newStu.id, `Tạo mới & kích hoạt hồ sơ học sinh ${newStu.name} (Lớp ${newStu.grade})`);
         syncStudentIntoRuntime();
         renderStudentCardsInModal();
+
         if (window.MathTop6Cloud && window.MathTop6Cloud.getGasUrl && window.MathTop6Cloud.getGasUrl()) {
-          window.MathTop6Cloud.postGas('UPSERT_STUDENT', {
-            student_id: newStu.id,
-            student: { full_name: newStu.name, grade: newStu.grade, target_schools: newStu.schools, xp_total: newStu.xp, streak_days: 1, solved_count: 0, accuracy_pct: 100 }
-          }).catch(() => {});
+          updateAccCloudBanner(`⏳ Đang lưu hồ sơ ${newStu.name} (${newStu.id}) vào Google Sheets...`, true);
+          try {
+            const resp = await window.MathTop6Cloud.postGas('UPSERT_STUDENT', {
+              student_id: newStu.id,
+              student: { full_name: newStu.name, grade: newStu.grade, target_schools: newStu.schools, xp_total: newStu.xp, streak_days: 1, solved_count: 0, accuracy_pct: 100 }
+            });
+            if (resp && resp.ok) {
+              updateAccCloudBanner(`🟢 Đã lưu vĩnh viễn hồ sơ ${newStu.name} (${newStu.id}) vào Google Sheets MasterDB!`, true);
+              if (typeof showToast === 'function') showToast(`Đã lưu ${newStu.name} vào Google Sheets!`);
+            } else {
+              updateAccCloudBanner(`⚠️ Lưu Google Sheets báo lỗi: ${(resp && resp.error) || 'Hãy cập nhật gas/Code.gs v1.3 và Deploy phiên bản mới!'}`, false);
+            }
+          } catch (e) {
+            updateAccCloudBanner('⚠️ Không gửi được dữ liệu lên GAS. Hãy kiểm tra lại URL Web App /exec.', false);
+          }
+        } else {
+          updateAccCloudBanner();
+          if (typeof showToast === 'function') showToast(`Đã tạo hồ sơ ${newStu.name} (lưu cục bộ — hãy nối Cloud Sync để lưu vào Sheets)`);
         }
-        if (typeof showToast === 'function') showToast(`Đã tạo hồ sơ ${newStu.name} (${newStu.id})`);
       });
 
-      document.getElementById('btnSaveParentAccount')?.addEventListener('click', () => {
+      document.getElementById('btnSaveParentAccount')?.addEventListener('click', async () => {
         const pName = (document.getElementById('parentNameInput')?.value || '').trim() || 'Phụ huynh MathTop6';
         const pPin = (document.getElementById('parentNewPinInput')?.value || '').trim();
         if (!/^\d{4}$/.test(pPin)) {
@@ -5339,9 +5467,22 @@ const TOPIC_BANKS_RAW = {"SO_01": [{"id": "SO_01_Q01", "topic_id": "SO_01", "sub
         logAudit('UPDATE_PARENT', 'PARENT', `Cập nhật tài khoản Phụ huynh (${pName}) & mã PIN bảo mật`);
         syncStudentIntoRuntime();
         if (window.MathTop6Cloud && window.MathTop6Cloud.getGasUrl && window.MathTop6Cloud.getGasUrl()) {
-          window.MathTop6Cloud.postGas('UPDATE_PARENT_SETTINGS', { parent_name: pName, parent_pin: pPin }).catch(() => {});
+          updateAccCloudBanner('⏳ Đang lưu cài đặt Phụ huynh vào bảng Parent_Settings...', true);
+          try {
+            const resp = await window.MathTop6Cloud.postGas('UPDATE_PARENT_SETTINGS', { parent_name: pName, parent_pin: pPin });
+            if (resp && resp.ok) {
+              updateAccCloudBanner(`🟢 Đã lưu tài khoản Phụ huynh (${pName}) & mã PIN vào Google Sheets!`, true);
+              if (typeof showToast === 'function') showToast('Đã lưu cài đặt Phụ huynh vào Google Sheets!');
+            } else {
+              updateAccCloudBanner(`⚠️ Lỗi lưu Parent_Settings: ${(resp && resp.error) || 'Hãy Deploy gas/Code.gs v1.3 mới nhất!'}`, false);
+            }
+          } catch (e) {
+            updateAccCloudBanner('⚠️ Không gửi được cài đặt Phụ huynh lên Google Sheets.', false);
+          }
+        } else {
+          updateAccCloudBanner();
+          if (typeof showToast === 'function') showToast('Đã lưu cài đặt Phụ huynh (cục bộ)!');
         }
-        if (typeof showToast === 'function') showToast('Đã lưu cài đặt Tài khoản Phụ huynh!');
       });
 
       document.getElementById('btnSyncAllAccountsGas')?.addEventListener('click', () => {
@@ -5452,7 +5593,106 @@ const TOPIC_BANKS_RAW = {"SO_01": [{"id": "SO_01_Q01", "topic_id": "SO_01", "sub
         }
       };
 
+      async function pushAllToCloud(overrideUrl) {
+        if (!window.MathTop6Cloud || !window.MathTop6Cloud.postGas) return { ok: false, error: 'Cloud module unavailable' };
+        const resp = await window.MathTop6Cloud.postGas('SYNC_ALL_ACCOUNTS', {
+          students: store.students,
+          parent: store.parent
+        }, overrideUrl);
+        if (resp && resp.ok) updateAccCloudBanner(`🟢 Đã đồng bộ ${store.students.length} hồ sơ học sinh & cài đặt Phụ huynh lên Sheets!`, true);
+        return resp;
+      }
+
+      async function hydrateFromCloud(overrideUrl, forceApply) {
+        if (!window.MathTop6Cloud || !window.MathTop6Cloud.postGas) return { ok: false };
+        const url = overrideUrl || (window.MathTop6Cloud.getGasUrl && window.MathTop6Cloud.getGasUrl());
+        if (!url) return { ok: false, offline: true };
+        try {
+          const resp = await window.MathTop6Cloud.postGas('LOAD_ALL_STATE', {}, url);
+          if (!resp || !resp.ok) return resp || { ok: false };
+          if (resp.parent && (resp.parent.name || resp.parent.pin)) {
+            store.parent.name = resp.parent.name || store.parent.name;
+            store.parent.pin = resp.parent.pin || store.parent.pin;
+          }
+          if (Array.isArray(resp.students) && resp.students.length > 0) {
+            const existingMap = {};
+            store.students.forEach((s) => { existingMap[s.id] = s; });
+            store.students = resp.students.map((rs, idx) => {
+              const prev = existingMap[rs.id] || {};
+              const stuAttempts = (resp.attempts || []).filter((a) => a.student_id === rs.id).map((a) => ({
+                time: a.timestamp ? new Date(a.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '',
+                school: 'Cloud Sync',
+                topic: `${a.topic_id} · ${a.question_id}`,
+                score: a.selected_answer || (a.is_correct ? '1,0đ' : '0đ'),
+                errorCat: a.is_correct ? 'Không có lỗi' : 'Cần ôn lại'
+              }));
+              const stuExams = (resp.exams || []).filter((ex) => ex.student_id === rs.id);
+              const solvedSet = new Set(prev.solvedIds || []);
+              (resp.attempts || []).filter((a) => a.student_id === rs.id && a.question_id).forEach((a) => solvedSet.add(a.question_id));
+              return {
+                id: rs.id,
+                name: rs.name || prev.name || 'Học sinh',
+                grade: Number(rs.grade || prev.grade || 5),
+                schools: rs.schools || prev.schools || 'HEMS, Nguyễn Tất Thành, Cầu Giấy',
+                avatarColor: prev.avatarColor || COLORS[idx % COLORS.length],
+                xp: Number(rs.xp != null ? rs.xp : (prev.xp || 0)),
+                streak: Number(rs.streak || prev.streak || 1),
+                solvedIds: Array.from(solvedSet),
+                attempts: stuAttempts.length ? stuAttempts : (prev.attempts || []),
+                exams: stuExams.length ? stuExams : (prev.exams || []),
+                errorCounts: prev.errorCounts || { 'Hổng phương pháp': 0, 'Thiếu lập luận / Đơn vị': 0, 'Sai tính toán': 0 },
+                lastActiveAt: rs.lastActiveAt || prev.lastActiveAt || new Date().toISOString()
+              };
+            });
+            if (!store.students.some((s) => s.id === store.activeStudentId)) {
+              store.activeStudentId = store.students[0].id;
+            }
+          }
+          if (Array.isArray(resp.auditLogs) && resp.auditLogs.length > 0) {
+            store.auditLogs = resp.auditLogs.map((l) => ({
+              time: l.time ? new Date(l.time).toLocaleString('vi-VN') : '',
+              actor: l.actor || 'SYSTEM',
+              action: l.action || '',
+              detail: l.detail || ''
+            }));
+          }
+          saveStore();
+          syncStudentIntoRuntime();
+          renderStudentCardsInModal();
+          updateAccCloudBanner(`🟢 Đã nạp ${store.students.length} hồ sơ học sinh & cài đặt từ Google Sheets MasterDB.`, true);
+          return { ok: true, studentCount: store.students.length, counts: resp.counts };
+        } catch (err) {
+          return { ok: false, error: err && err.message ? err.message : String(err) };
+        }
+      }
+
+      window.MathTop6Accounts.pushAllToCloud = pushAllToCloud;
+      window.MathTop6Accounts.hydrateFromCloud = hydrateFromCloud;
+
+      // Sync all accounts button in modal now pushes ALL students + Parent settings
+      const btnSyncAll = document.getElementById('btnSyncAllAccountsGas');
+      if (btnSyncAll) {
+        btnSyncAll.onclick = async function () {
+          if (!window.MathTop6Cloud || !window.MathTop6Cloud.getGasUrl || !window.MathTop6Cloud.getGasUrl()) {
+            modal?.classList.add('hidden');
+            if (window.openGasSyncModal) window.openGasSyncModal();
+            return;
+          }
+          updateAccCloudBanner('⏳ Đang đồng bộ toàn bộ hồ sơ học sinh & phụ huynh lên Sheets...', true);
+          const r = await pushAllToCloud();
+          if (r && r.ok) {
+            if (typeof showToast === 'function') showToast(`Đã đồng bộ ${store.students.length} hồ sơ lên Google Sheets!`);
+          } else {
+            updateAccCloudBanner(`⚠️ Lỗi đồng bộ: ${(r && r.error) || 'Hãy cập nhật gas/Code.gs v1.3 và Deploy phiên bản mới!'}`, false);
+          }
+        };
+      }
+
       syncStudentIntoRuntime();
+      // Auto-hydrate from Google Sheets MasterDB on startup if Cloud Sync URL is already configured
+      if (window.MathTop6Cloud && window.MathTop6Cloud.getGasUrl && window.MathTop6Cloud.getGasUrl()) {
+        hydrateFromCloud(null, false);
+      }
     })();
   </script>
 </body>
